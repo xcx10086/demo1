@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>会议室预订</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f6f7; color: #1f2329; }
+  header { background: #fff; border-bottom: 1px solid #e0e0e0; padding: 14px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; }
+  header .spacer { flex: 1; }
+  .btn { border: none; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 13px; background: #3370ff; color: #fff; }
+  .btn.ghost { background: #fff; color: #3370ff; border: 1px solid #3370ff; }
+  .btn.small { padding: 4px 10px; font-size: 12px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  input, select { border: 1px solid #d0d3d6; border-radius: 6px; padding: 7px 10px; font-size: 13px; background: #fff; }
+  .wrap { display: flex; gap: 16px; padding: 16px 24px; align-items: flex-start; flex-wrap: wrap; }
+  .main { flex: 1; min-width: 640px; background: #fff; border-radius: 10px; border: 1px solid #e0e0e0; overflow: auto; }
+  .side { width: 320px; display: flex; flex-direction: column; gap: 16px; }
+  .card { background: #fff; border-radius: 10px; border: 1px solid #e0e0e0; padding: 16px; }
+  .card h2 { font-size: 14px; margin-bottom: 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .field label { font-size: 12px; color: #646a73; }
+  .row2 { display: flex; gap: 8px; }
+  .row2 .field { flex: 1; }
+  /* 时间轴表格 */
+  table.timeline { border-collapse: collapse; width: 100%; min-width: 720px; }
+  table.timeline th, table.timeline td { border: 1px solid #e8e9eb; font-size: 12px; padding: 0; }
+  table.timeline th { background: #f7f8fa; padding: 8px 6px; position: sticky; top: 0; z-index: 1; min-width: 96px; }
+  table.timeline td.time { background: #f7f8fa; text-align: right; padding: 6px 8px; color: #646a73; white-space: nowrap; width: 70px; }
+  .slot { height: 26px; }
+  .slot.occ { background: #e1eaff; border-left: 3px solid #3370ff; padding: 2px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: default; }
+  .slot.occ.first { border-radius: 4px 0 0 4px; }
+  .slot.occ.last { border-radius: 0 4px 4px 0; }
+  .slot.past { background: #f2f3f5; }
+  .slot.occ.cancelled { background: #fdecec; border-left-color: #f54a45; text-decoration: line-through; color: #f54a45; }
+  .slot.occ.completed { background: #e8f7ee; border-left-color: #34c724; color: #2ea121; }
+  .slot.occ.pending { background: #e1eaff; border-left-color: #3370ff; }
+  .legend { display: flex; gap: 14px; padding: 10px 16px; font-size: 12px; color: #646a73; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .dot.p { background: #3370ff; } .dot.c { background: #34c724; } .dot.x { background: #f54a45; }
+  ul.plain { list-style: none; }
+  ul.plain li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #f0f1f2; font-size: 13px; }
+  ul.plain li:last-child { border-bottom: none; }
+  .muted { color: #646a73; font-size: 12px; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+  .tag.pending { background: #e1eaff; color: #3370ff; }
+  .tag.cancelled { background: #fdecec; color: #f54a45; }
+  .tag.completed { background: #e8f7ee; color: #2ea121; }
+  #toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: #2b2f36; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 99; max-width: 80vw; }
+  #toast.show { opacity: .95; }
+  #toast.err { background: #f54a45; }
+  .empty { padding: 40px; text-align: center; color: #8f959e; }
+  .roomrow { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid #f0f1f2; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📅 会议室预订</h1>
+  <input type="date" id="date">
+  <button class="btn ghost" onclick="shiftDay(-1)">前一天</button>
+  <button class="btn ghost" onclick="setToday()">今天</button>
+  <button class="btn ghost" onclick="shiftDay(1)">后一天</button>
+  <span class="spacer"></span>
+  <input id="me" placeholder="你的名字（预订人）" style="width:180px">
+</header>
+
+<div class="wrap">
+  <div class="main">
+    <div class="legend">
+      <span><span class="dot p"></span>待使用</span>
+      <span><span class="dot c"></span>已完成</span>
+      <span><span class="dot x"></span>已取消</span>
+      <span class="muted">灰色为已过去的时段；点击空白格快速填入预订表单</span>
+    </div>
+    <div id="timeline"></div>
+  </div>
+
+  <div class="side">
+    <div class="card">
+      <h2>新建预订</h2>
+      <div class="field"><label>会议室</label><select id="f_room"></select></div>
+      <div class="row2">
+        <div class="field"><label>开始</label><input type="time" id="f_start" step="900"></div>
+        <div class="field"><label>结束</label><input type="time" id="f_end" step="900"></div>
+      </div>
+      <div class="field"><label>主题（可选）</label><input id="f_title" placeholder="例如：周会"></div>
+      <button class="btn" style="width:100%" onclick="createBooking()">提交预订</button>
+      <div class="muted" style="margin-top:8px">时间按 15 分钟粒度对齐；冲突时段会被拒绝</div>
+    </div>
+
+    <div class="card">
+      <h2>当日预订</h2>
+      <ul class="plain" id="bookingList"></ul>
+    </div>
+
+    <div class="card">
+      <h2>会议室管理</h2>
+      <div class="row2">
+        <div class="field"><label>名称</label><input id="r_name"></div>
+        <div class="field"><label>容量</label><input id="r_cap" type="number" min="1" value="8"></div>
+      </div>
+      <div class="field"><label>位置（可选）</label><input id="r_loc" placeholder="例如：3F-301"></div>
+      <button class="btn ghost" style="width:100%" onclick="createRoom()">添加会议室</button>
+      <div id="roomList" style="margin-top:10px"></div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SLOT = 15; // 分钟粒度，与后端一致
+let rooms = [];
+
+// ---------- 基础 ----------
+function fmtLocal(d) { // -> "YYYY-MM-DD"
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate());
+}
+function setToday() { $('date').value = fmtLocal(new Date()); refresh(); }
+function shiftDay(n) {
+  const d = new Date($('date').value + 'T00:00:00');
+  d.setDate(d.getDate() + n);
+  $('date').value = fmtLocal(d);
+  refresh();
+}
+function toast(msg, err) {
+  const t = $('toast');
+  t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.className = '', err ? 3500 : 2200);
+}
+async function api(path, opts) {
+  const res = await fetch(path, Object.assign({ headers: {'Content-Type':'application/json'} }, opts));
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.code !== 0) throw new Error(body.msg || ('HTTP ' + res.status));
+  return body.data;
+}
+
+// ---------- 数据加载 ----------
+async function refresh() {
+  try {
+    rooms = await api('/api/rooms') || [];
+    $('f_room').innerHTML = rooms.map(r =>
+      `<option value="${r.id}">${escapeHtml(r.name)}（${r.capacity}人${r.location ? ' · ' + escapeHtml(r.location) : ''}）</option>`).join('');
+    renderRooms();
+    await Promise.all([renderTimeline(), renderBookings()]);
+  } catch (e) { toast('加载失败：' + e.message, true); }
+}
+
+function renderRooms() {
+  $('roomList').innerHTML = rooms.map(r =>
+    `<div class="roomrow"><span>${escapeHtml(r.name)} · ${r.capacity}人</span>
+     <button class="btn small ghost" onclick="delRoom(${r.id})">删除</button></div>`).join('')
+    || '<div class="muted">暂无会议室，先添加一个</div>';
+}
+
+async function renderTimeline() {
+  const date = $('date').value;
+  const bookings = await api('/api/bookings?date=' + date) || [];
+  const box = $('timeline');
+  if (rooms.length === 0) { box.innerHTML = '<div class="empty">先在右侧添加会议室</div>'; return; }
+
+  // 本地一天的起止（本地时区），与后端 date 过滤区间一致
+  const dayStart = new Date(date + 'T00:00:00');
+  const dayEnd = new Date(date + 'T00:00:00');
+  dayEnd.setDate(dayEnd.getDate() + 1);
+  const now = new Date();
+  const isToday = date === fmtLocal(now);
+
+  // 每会议室: slots["HH:MM"] -> booking（占用起始格带 label）
+  const grid = {};
+  for (const b of bookings) {
+    const r = grid[b.room_id] = grid[b.room_id] || {};
+    let t = new Date(Math.max(new Date(b.start_time), dayStart));
+    while (t < new Date(Math.min(new Date(b.end_time), dayEnd))) {
+      const key = fmtHM(t);
+      r[key] = r[key] || b;
+      t = new Date(t.getTime() + SLOT * 60000);
+    }
+  }
+
+  let html = '<table class="timeline"><tr><th>时间</th>' +
+    rooms.map(r => `<th>${escapeHtml(r.name)}</th>`).join('') + '</tr>';
+  for (let m = 0; m < 24 * 60; m += SLOT) {
+    const hm = hmOf(m);
+    html += `<tr><td class="time">${hm}</td>`;
+    for (const r of rooms) {
+      const b = (grid[r.id] || {})[hm];
+      if (b) {
+        const isStart = fmtHM(new Date(b.start_time)) === hm;
+        const cls = ['slot', 'occ', b.status, isStart ? 'first' : ''].join(' ');
+        const label = isStart ? `${b.title ? escapeHtml(b.title) : '预订'} · ${escapeHtml(b.booker)}` : '';
+        html += `<td class="${cls}" title="${escapeHtml(bookTip(b))}">${label}</td>`;
+      } else {
+        const past = isToday && dayMinutes(now) > m;
+        html += `<td class="slot${past ? ' past' : ''}" onclick="quickFill(${r.id},'${hm}')"></td>`;
+      }
+    }
+    html += '</tr>';
+  }
+  html += '</table>';
+  box.innerHTML = html;
+}
+
+function renderBookingsRow(b) {
+  const st = `<span class="tag ${b.status}">${statusText(b.status)}</span>`;
+  const room = rooms.find(r => r.id === b.room_id);
+  const time = fmtHM(new Date(b.start_time)) + '-' + fmtHM(new Date(b.end_time));
+  const cancelBtn = b.status === 'pending'
+    ? `<button class="btn small ghost" onclick="cancelBooking(${b.id})">取消</button>` : '';
+  return `<li><span>${room ? escapeHtml(room.name) : b.room_id} ${time}<br>
+    <span class="muted">${b.title ? escapeHtml(b.title) + ' · ' : ''}${escapeHtml(b.booker)}</span></span>
+    <span>${st}${cancelBtn}</span></li>`;
+}
+
+async function renderBookings() {
+  const bookings = await api('/api/bookings?date=' + $('date').value) || [];
+  $('bookingList').innerHTML =
+    (bookings.length ? bookings.map(renderBookingsRow).join('') : '<li class="muted">当日暂无预订</li>');
+}
+
+// ---------- 操作 ----------
+function booker() {
+  const v = $('me').value.trim();
+  if (!v) { throw new Error('请先在右上角填你的名字'); }
+  return v;
+}
+function createBooking() {
+  const p = {
+    room_id: Number($('f_room').value),
+    booker: '',
+    title: $('f_title').value.trim(),
+    start_time: '', end_time: ''
+  };
+  try { p.booker = booker(); } catch (e) { return toast(e.message, true); }
+  if (!p.room_id) return toast('请选择会议室', true);
+  const date = $('date').value;
+  try {
+    p.start_time = new Date(`${date}T${$('f_start').value}:00`).toISOString();
+    p.end_time = new Date(`${date}T${$('f_end').value}:00`).toISOString();
+  } catch (e) { return toast('时间格式错误', true); }
+  api('/api/bookings', { method: 'POST', body: JSON.stringify(p) })
+    .then(() => { toast('预订成功'); $('f_title').value = ''; refresh(); })
+    .catch(e => toast(e.message, true));
+}
+function cancelBooking(id) {
+  const op = encodeURIComponent($('me').value.trim() || 'anonymous');
+  api(`/api/bookings/${id}/cancel?operator=${op}`, { method: 'POST' })
+    .then(() => { toast('已取消'); refresh(); })
+    .catch(e => toast(e.message, true));
+}
+function createRoom() {
+  const p = { name: $('r_name').value.trim(), capacity: Number($('r_cap').value), location: $('r_loc').value.trim() };
+  if (!p.name) return toast('请填写会议室名称', true);
+  api('/api/rooms', { method: 'POST', body: JSON.stringify(p) })
+    .then(() => { toast('已添加'); $('r_name').value = ''; $('r_loc').value = ''; refresh(); })
+    .catch(e => toast(e.message, true));
+}
+function delRoom(id) {
+  api('/api/rooms/' + id, { method: 'DELETE' })
+    .then(() => { toast('已删除'); refresh(); })
+    .catch(e => toast(e.message, true));
+}
+
+// 点击时间轴空白格，把该格填入表单
+function quickFill(roomId, hm) {
+  $('f_room').value = roomId;
+  const [h, m] = hm.split(':').map(Number);
+  const end = new Date(0, 0, 0, h, m + SLOT);
+  $('f_start').value = hm;
+  $('f_end').value = fmtHM(end);
+  $('f_title') && $('f_title').focus();
+}
+
+// ---------- 工具 ----------
+function hmOf(m) { return String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0'); }
+function dayMinutes(d) { return d.getHours()*60 + d.getMinutes(); }
+function fmtHM(d) { return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+function statusText(s) { return s === 'pending' ? '待使用' : s === 'cancelled' ? '已取消' : '已完成'; }
+function bookTip(b) {
+  return `${b.title || '预订'} · ${b.booker} · ${fmtHM(new Date(b.start_time))}-${fmtHM(new Date(b.end_time))} · ${statusText(b.status)}`;
+}
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// ---------- 初始化 ----------
+$('date').addEventListener('change', refresh);
+setToday();
+// 从 localStorage 恢复预订人姓名
+const saved = localStorage.getItem('mr:booker');
+if (saved) $('me').value = saved;
+$('me').addEventListener('change', () => localStorage.setItem('mr:booker', $('me').value.trim()));
+</script>
+</body>
+</html>

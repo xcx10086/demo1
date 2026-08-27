@@ -1,0 +1,8 @@
+# 本地数据库与运行产物
+*.db
+bin/
+coverage.out
+
+# Go
+*.test
+*.out
